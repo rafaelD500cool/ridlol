@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>system console</title>
+<style>
+  :root{
+    --bg:#0b0f0a;
+    --green:#1eff66;
+    --muted:#7af08b33;
+    --mono: "Courier New", Courier, monospace;
+  }
+  html,body{height:100%;margin:0;background:var(--bg);font-family:var(--mono);color:var(--green);overflow:hidden}
+  /* Matrix rain canvas full screen */
+  canvas#rain{position:fixed;inset:0;z-index:0;opacity:0.15;mix-blend-mode:screen;}
+  /* Terminal window */
+  .terminal {
+    position:relative;
+    z-index:2;
+    width:880px;
+    max-width:94%;
+    margin:6vh auto;
+    background:linear-gradient(180deg,#021006 0%, #06120a 100%);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.9), inset 0 1px 0 rgba(255,255,255,0.02);
+    border-radius:8px;
+    border:1px solid rgba(0,255,120,0.05);
+    overflow:hidden;
+  }
+  .term-header{
+    display:flex;align-items:center;gap:10px;padding:10px 14px;background:rgba(255,255,255,0.02);
+    border-bottom:1px solid rgba(0,255,120,0.03);
+  }
+  .dots{display:flex;gap:8px;align-items:center}
+  .dot{width:12px;height:12px;border-radius:50%}
+  .dot.red{background:#ff5f56}
+  .dot.yellow{background:#ffbd2e}
+  .dot.green{background:#27c93f}
+  .title{margin-left:auto;color:var(--muted);font-size:13px}
+  .screen{
+    padding:22px 28px 30px;
+    min-height:320px;
+    background:
+      linear-gradient(180deg, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.05) 100%),
+      repeating-linear-gradient(0deg, rgba(255,255,255,0.01) 0 1px, transparent 1px 3px);
+    color:var(--green);
+    font-size:15px;
+    line-height:1.45;
+    position:relative;
+    overflow:auto;
+  }
+
+  .prompt {
+    display:flex;align-items:flex-start;gap:12px;
+  }
+  .user{
+    width:140px;color:#97ffc9;font-weight:700;
+    font-size:13px;
+  }
+  .out{
+    white-space:pre-wrap;
+    font-family:var(--mono);
+    flex:1;
+  }
+  .big {
+    font-size:34px;
+    letter-spacing:2px;
+    font-weight:900;
+    color:#ffd34d;
+    text-shadow:0 0 12px rgba(255,211,77,0.12), 0 1px 0 rgba(0,0,0,0.6);
+    margin:12px 0 18px;
+  }
+
+  /* typing caret */
+  .typing { border-right:2px solid var(--green); padding-right:6px; animation: blink 1s steps(2,start) infinite; }
+  @keyframes blink{50%{border-color:transparent}}
+
+  /* glitch effect for the pranked text */
+  .glitch {
+    position:relative;
+    display:inline-block;
+    color:#ff4f6b;
+    font-weight:900;
+    font-size:28px;
+    letter-spacing:1px;
+    text-transform:uppercase;
+  }
+  .glitch::before, .glitch::after {
+    content: attr(data-text);
+    position:absolute;left:0;top:0;
+    opacity:0.8;
+    clip-path: inset(0 0 0 0);
+  }
+  .glitch::before { transform: translate(-2px, -1px); color:#1eff66; mix-blend-mode:screen; opacity:0.6; filter:blur(0.5px);}
+  .glitch::after  { transform: translate(2px, 1px); color:#36b6ff; mix-blend-mode:screen; opacity:0.5; filter:blur(1px);}
+  @keyframes glitch-anim {
+    0%{transform:translate(0,0)}
+    20%{transform:translate(-1px,1px)}
+    40%{transform:translate(1px,-1px)}
+    60%{transform:translate(-1px,0)}
+    80%{transform:translate(1px,1px)}
+    100%{transform:translate(0,0)}
+  }
+  .glitch{animation:glitch-anim 1.8s infinite linear}
+
+  /* footer small */
+  .foot{font-size:12px;color:var(--muted);margin-top:18px}
+
+  /* responsive */
+  @media (max-width:520px){
+    .user{display:none}
+    .big{font-size:22px}
+  }
+</style>
+</head>
+<body>
+
+<canvas id="rain"></canvas>
+
+<div class="terminal" role="region" aria-label="System console">
+  <div class="term-header">
+    <div class="dots">
+      <div class="dot red"></div>
+      <div class="dot yellow"></div>
+      <div class="dot green"></div>
+    </div>
+    <div class="title">root@matrix ~ — local console</div>
+  </div>
+
+  <div class="screen" id="screen">
+    <div class="prompt">
+      <div class="user">[root@localhost ~]$</div>
+      <div class="out" id="out">
+        <div id="lines"></div>
+        <div class="typing" id="type"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ---------- Matrix rain background ---------- */
+const canvas = document.getElementById('rain');
+const ctx = canvas.getContext('2d');
+function resize() {
+  canvas.width = innerWidth;
+  canvas.height = innerHeight;
+}
+resize();
+window.addEventListener('resize', resize);
+
+const cols = Math.floor(window.innerWidth / 16);
+const drops = Array(cols).fill(0);
+const letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789@#$%&()*+-/<>?";
+function drawMatrix() {
+  ctx.fillStyle = "rgba(0,0,0,0.05)";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle = "#1eff66";
+  ctx.font = "14px Courier New";
+  for (let i = 0; i < drops.length; i++){
+    const text = letters.charAt(Math.floor(Math.random() * letters.length));
+    const x = i * 16;
+    const y = drops[i] * 16;
+    ctx.fillText(text, x, y);
+    if (y > canvas.height && Math.random() > 0.975) drops[i] = 0;
+    drops[i]++;
+  }
+}
+setInterval(drawMatrix, 55);
+
+/* ---------- Terminal typing + message ---------- */
+const linesEl = document.getElementById('lines');
+const typeEl = document.getElementById('type');
+
+const messages = [
+  "Initializing security subsystem...",
+  "Authenticating... [OK]",
+  "HEY KID",
+  "IM IN YOUR SYSTEM",
+  "I HAVE BEEN WATCHING YOU FOR SOME TIME NOW",
+  "AND LET ME TELL YOU",
+  "HACKING YOU WAS SOOO EASY",
+  "HOPE UR MACROS WERE WORTH IT",
+  ">>> ALERT <<<"
+];
+
+const prankedLines = [
+  "<span class='big'>System breach attempt detected</span>",
+  "<span class='glitch' data-text='YOU ARE HACKED KID'>YOU ARE HACKED KID</span>",
+  "",
+  "You really thougt macros were safe??",
+  "Be carefull next time, Emilio Guillermo Dalmau Guillermo.",
+];
+
+let curLine = 0, curChar = 0;
+let queue = [...messages, ...prankedLines];
+
+function typeNextChar() {
+  if (curLine >= queue.length) {
+    typeEl.textContent = "";
+    // once finished, flicker the title for effect
+    flickerPrompt();
+    return;
+  }
+  const line = queue[curLine];
+  if (curChar < line.length) {
+    typeEl.textContent += line[curChar++];
+    setTimeout(typeNextChar, 28 + Math.random()*60);
+  } else {
+    // move typed line to lines block
+    const finished = document.createElement('div');
+    finished.innerHTML = typeEl.textContent || "&nbsp;";
+    linesEl.appendChild(finished);
+    // scroll
+    const screen = document.getElementById('screen');
+    screen.scrollTop = screen.scrollHeight;
+    // reset for next line
+    curLine++;
+    curChar = 0;
+    typeEl.textContent = "";
+    setTimeout(typeNextChar, 300 + Math.random()*900);
+  }
+}
+
+/* small flicker/caret effect after finish */
+function flickerPrompt() {
+  const t = document.getElementById('type');
+  let times = 0;
+  const iv = setInterval(()=>{
+    t.style.opacity = t.style.opacity === "0" ? "1" : "0";
+    times++;
+    if (times > 12) {
+      clearInterval(iv);
+      t.style.opacity = "1";
+      // keep a final static caret
+      t.textContent = "root@localhost:~$ ";
+    }
+  }, 120);
+}
+
+/* Kick off typing */
+typeNextChar();
+
+/* Optional: click to toggle fullscreen-ish terminal */
+document.querySelector('.terminal').addEventListener('dblclick', () => {
+  document.querySelector('.terminal').classList.toggle('bigmode');
+});
+
+/* Prevent accidental selection for that "locked" feel */
+document.addEventListener('selectstart', e => {
+  const el = e.target;
+  if (!el.closest || !el.closest('.screen')) return;
+  e.preventDefault();
+});
+</script>
+</body>
+</html>
